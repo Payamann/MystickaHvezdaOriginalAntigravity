@@ -48,6 +48,39 @@ test('sample, images, legal links and mobile layout are usable before purchase',
     await expect(page.locator('#question')).toBeFocused();
 });
 
+test('retrying availability preserves the unfinished order', async ({ page }) => {
+    await prepare(page);
+    await page.route('**/api/vztahovy-vyklad/product', route => route.abort(), { times: 1 });
+    await page.goto('/vztahovy-vyklad.html');
+    const retry = page.getByRole('button', { name: 'Ověřit dostupnost znovu' });
+    await expect(retry).toBeVisible();
+    await expect(page.locator('#checkout-button')).toBeDisabled();
+    const question = 'Co můžu udělat pro náš příští rozhovor?';
+    await page.locator('#question').fill(question);
+    await page.locator('#email').fill('test@example.com');
+    await page.locator('#consent').check();
+    await retry.press('Enter');
+    await expect(retry).toBeHidden();
+    await expect(page.locator('#checkout-button')).toBeEnabled();
+    await expect(page.locator('#question')).toHaveValue(question);
+    await expect(page.locator('#email')).toHaveValue('test@example.com');
+    await expect(page.locator('#consent')).toBeChecked();
+});
+
+test('a transient verification failure recovers without another checkout', async ({ page }) => {
+    await prepare(page);
+    await page.clock.install();
+    const result = '**/api/vztahovy-vyklad/checkout-result?*';
+    await page.route(result, route => route.fulfill({ json: { status: 'paid', deliveryState: 'delivered' } }));
+    await page.route(result, route => route.fulfill({ status: 502 }), { times: 1 });
+    await page.goto('/vztahovy-vyklad.html?status=success&session_id=cs_test_example');
+    await expect(page.locator('#payment-message')).toContainText('nemůžeme ověřit');
+    await page.clock.fastForward(5100);
+    await expect(page.locator('#payment-message')).toContainText('doručení výkladu do e-mailu bylo potvrzeno');
+    await expect(page.locator('#objednavka')).toBeHidden();
+    await expect(page.locator('#retry-payment')).toBeHidden();
+});
+
 test('checkout sends only required fields and preserves input after a failure', async ({ page }) => {
     await prepare(page);
     let body;

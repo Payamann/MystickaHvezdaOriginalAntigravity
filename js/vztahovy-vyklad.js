@@ -136,13 +136,31 @@
     track('one_time_product_viewed', { funnel_step: 'product_page' });
     form.addEventListener('input', () => track('one_time_form_started', { funnel_step: 'form_start' }), { once: true });
     document.querySelectorAll('[data-reading-cta]').forEach(link => link.addEventListener('click', () => track('one_time_product_cta_clicked', { funnel_step: 'product_to_form', placement: link.dataset.readingCta || 'unknown' })));
-    fetch('/api/vztahovy-vyklad/product', { cache: 'no-store' }).then(async response => {
-        if (!response.ok) throw new Error('product');
-        const product = await response.json();
-        enabled = product.enabled === true && product.amount === 14900 && product.currency === 'czk';
-        button.disabled = !enabled;
-        document.getElementById('availability').textContent = enabled ? 'Tři karty, jedna otázka. Výklad dostaneš do e-mailu.' : 'Ukázka připravované služby. Objednávky zatím nejsou spuštěné.';
-    }).catch(() => { document.getElementById('availability').textContent = 'Dostupnost se nepodařilo ověřit. Zkus stránku načíst znovu.'; });
+    const availability = document.getElementById('availability');
+    const retryAvailability = document.getElementById('retry-availability');
+    async function checkAvailability() {
+        retryAvailability.disabled = true;
+        availability.textContent = 'Ověřujeme dostupnost výkladu…';
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        try {
+            const response = await fetch('/api/vztahovy-vyklad/product', { cache: 'no-store', signal: controller.signal });
+            if (!response.ok) throw new Error('product');
+            const product = await response.json();
+            enabled = product.enabled === true && product.amount === 14900 && product.currency === 'czk';
+            button.disabled = !enabled;
+            availability.textContent = enabled ? 'Tři karty, jedna otázka. Výklad dostaneš do e-mailu.' : 'Ukázka připravované služby. Objednávky zatím nejsou spuštěné.';
+            retryAvailability.hidden = true;
+        } catch {
+            availability.textContent = 'Dostupnost se nepodařilo ověřit. Zkus to znovu za chvíli.';
+            retryAvailability.hidden = false;
+        } finally {
+            clearTimeout(timer);
+            retryAvailability.disabled = false;
+        }
+    }
+    retryAvailability.addEventListener('click', checkAvailability);
+    void checkAvailability();
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!enabled || button.disabled || !form.reportValidity()) return;
@@ -241,13 +259,13 @@
         if (!automatic) deliveryPollsRemaining = 4;
         document.getElementById('payment-result').hidden = false;
         document.getElementById('objednavka').hidden = true;
-        if (!automatic) message.textContent = 'Ověřujeme platbu. Samotný návrat ze Stripe ji ještě nepotvrzuje.';
+        if (!automatic && !lastPaidResult) message.textContent = 'Ověřujeme platbu. Samotný návrat ze Stripe ji ještě nepotvrzuje.';
         retry.disabled = true;
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 15000);
         try {
             const response = await fetch(`/api/vztahovy-vyklad/checkout-result?session_id=${encodeURIComponent(params.get('session_id') || '')}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-            if (!response.ok) throw new Error('verify');
+            if (!response.ok) throw Object.assign(new Error('verify'), { status: response.status });
             const result = await response.json();
             if (result.status === 'paid' && !paymentTracked) {
                 const transactionId = params.get('session_id') || '';
@@ -279,13 +297,14 @@
                 retry.hidden = false;
                 scheduleDeliveryCheck('preparing');
             }
-        } catch {
+        } catch (verificationError) {
             if (lastPaidResult) {
                 renderPaidDelivery({ ...lastPaidResult, deliveryState: 'unavailable' }, message, retry);
             } else {
                 message.textContent = 'Platbu teď nemůžeme ověřit. To neznamená, že neproběhla. Zkus ověření znovu nebo kontaktuj podporu; zatím neplať podruhé.';
                 retry.hidden = false;
                 retry.textContent = 'Ověřit platbu znovu';
+                if (!verificationError.status || verificationError.status >= 500) scheduleDeliveryCheck('unavailable');
             }
         }
         finally { clearTimeout(timer); retry.disabled = false; }
