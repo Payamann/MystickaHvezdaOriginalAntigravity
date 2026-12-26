@@ -708,11 +708,11 @@ test.describe('Tarot', () => {
         await page.goto('/tarot-zdarma.html?source=e2e_mobile_layout');
         await waitForPageReady(page);
 
-        const primaryCta = page.locator('.tarot-hero .btn--primary').first();
+        const primaryCta = page.locator('#free-draw .demo-card').last();
         await expect(primaryCta).toBeVisible();
 
         const metrics = await page.evaluate(() => {
-            const cta = document.querySelector('.tarot-hero .btn--primary')?.getBoundingClientRect();
+            const cta = document.querySelector('#free-draw .card-row')?.getBoundingClientRect();
             return {
                 ctaBottom: Math.round(cta?.bottom || 9999),
                 overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -1002,6 +1002,8 @@ test.describe('Tarot Ano/Ne', () => {
     });
 
     test('po výběru karty ukáže další kroky a nabídku uložení zdarma', async ({ page }) => {
+        let deckRequests = 0;
+        await page.route('**/data/tarot-cards.json*', route => { deckRequests++; return route.abort(); });
         await page.goto('/tarot-ano-ne.html');
         await waitForPageReady(page);
 
@@ -1009,6 +1011,8 @@ test.describe('Tarot Ano/Ne', () => {
         await page.locator('.tarot-card').first().click();
 
         await expect(page.locator('#result-panel')).toHaveClass(/show/, { timeout: 2500 });
+        expect(deckRequests).toBe(0);
+        await expect(page.locator('.tarot-card.flipped img').last()).toHaveAttribute('src', /tarot-v2\/tarot_(?!card_back)/);
         const saveButton = page.getByRole('button', { name: 'Uložit do deníku zdarma', exact: true });
         await expect(saveButton).toBeVisible();
         await expect(page.locator('[data-tarot-yes-no-register]')).toHaveCount(0);
@@ -1337,8 +1341,8 @@ test.describe('Tarot Ano/Ne', () => {
         await page.goto('/tarot-ano-ne.html');
         await waitForPageReady(page);
 
-        await expect(page).toHaveTitle('Tarot ano/ne zdarma: výklad z jedné karty');
-        await expect(page.locator('main .section__text').first()).toContainText('rychlý výklad z jedné karty');
+        await expect(page).toHaveTitle('Tarot ano/ne zdarma – výklad jedné karty bez registrace');
+        await expect(page.locator('main .section__text').first()).toContainText('Polož jednu otázku a otoč kartu. Uvidíš odpověď ano, ne nebo nejasné');
         await expect(page.locator('.tarot-yes-no-trust-item')).toHaveCount(3);
         await expect(page.locator('.tarot-yes-no-answer-card')).toHaveCount(3);
         await expect(page.locator('.tarot-yes-no-answer-guide')).toContainText('Co znamená ano, ne a nejasné');

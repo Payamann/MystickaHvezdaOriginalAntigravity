@@ -3,7 +3,7 @@
  * Provides offline caching with stale-while-revalidate strategy
  */
 
-const CACHE_NAME = 'mysticka-hvezda-d0b7c08b5366';
+const CACHE_NAME = 'mysticka-hvezda-b6ff5e61668f';
 const PRECACHE_NAME = `${CACHE_NAME}-precache`;
 const RUNTIME_CACHE_NAME = `${CACHE_NAME}-runtime`;
 const MAX_RUNTIME_CACHE_SIZE = 150;

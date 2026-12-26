@@ -133,6 +133,15 @@
         quote.textContent = question.length > 120 ? `${question.slice(0, 117).trimEnd()}…` : question;
         context.hidden = false;
     }
+    function observeOffer(element, source) {
+        if (!('IntersectionObserver' in window)) return;
+        const observer = new IntersectionObserver(entries => {
+            if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .4)) return;
+            observer.disconnect();
+            void track('one_time_offer_viewed', source, 'entry_offer');
+        }, { threshold: .4 });
+        observer.observe(element);
+    }
     function revealOffers() {
         if (!productAvailable) return;
         const yesNoRelationshipOffer = document.querySelector('[data-relationship-offer="tarot_yes_no_result"]');
@@ -156,15 +165,7 @@
                 storeContinuation();
                 void track('one_time_product_cta_clicked', offer.dataset.relationshipOffer, 'entry_offer');
             });
-            if ('IntersectionObserver' in window) {
-                const observer = new IntersectionObserver(entries => {
-                    if (entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .4)) {
-                        void track('one_time_offer_viewed', offer.dataset.relationshipOffer, 'entry_offer');
-                        observer.disconnect();
-                    }
-                }, { threshold: .4 });
-                observer.observe(offer);
-            }
+            observeOffer(offer, offer.dataset.relationshipOffer);
         });
     }
     const intentChoice = document.getElementById('relationship-intent');
@@ -213,6 +214,9 @@
         document.querySelectorAll('[data-relationship-link]').forEach(link => {
             if (initialized.has(link)) return;
             initialized.add(link);
+            const inline = link.closest('[data-relationship-inline]');
+            if (inline) inline.hidden = false;
+            observeOffer(link, link.dataset.relationshipLink);
             link.addEventListener('click', () => {
                 void track('one_time_product_cta_clicked', link.dataset.relationshipLink, 'entry_offer');
             });

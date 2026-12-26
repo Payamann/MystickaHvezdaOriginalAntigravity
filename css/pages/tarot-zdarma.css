@@ -301,3 +301,30 @@ html body .mh-inline-724ba53d2d { color:#d4af37;margin-bottom:0.5rem; }
 html body .mh-inline-6ff69a5388 { color:rgba(255,255,255,0.8);font-size:0.9rem;line-height:1.6; }
 html body .mh-inline-1707c49b2e { color:rgba(255,255,255,0.4);font-size:0.8rem;margin-top:0.5rem; }
 html body .mh-inline-753831b405 { display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;margin-top:2rem; }
+
+/* A complete free reading stays on this page. */
+.page-tarot-free .tarot-hero [hidden] { display: none !important; }
+.page-tarot-free .free-draw-intro { max-width: 53ch; margin: 0 auto 1.5rem; }
+.page-tarot-free .free-draw-hint { color: #c3c9cb; font-size: .92rem; }
+.page-tarot-free .demo-card:focus-visible { outline: 3px solid #edce87; outline-offset: 5px; }
+.page-tarot-free #free-result {
+    display: grid;
+    grid-template-columns: minmax(100px, 144px) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: center;
+    text-align: left;
+    padding: 1.5rem 0;
+    border-block: 1px solid #bd9b6566;
+    scroll-margin: 90px 0 24px;
+}
+.page-tarot-free #free-result:focus { outline: 2px solid #bd9b65; outline-offset: 6px; }
+.page-tarot-free #free-card-image { width: 100%; height: auto; }
+.page-tarot-free #free-card-name { margin: 0 0 .6rem; color: #e4c890; font-size: clamp(1.45rem, 3vw, 2rem); }
+.page-tarot-free #free-result p { margin: 0 0 .8rem; color: #e9e3d7; line-height: 1.6; }
+.page-tarot-free #free-result #free-reflection { font: italic 1.25rem/1.45 Georgia, serif; color: #ebcf9a; }
+.page-tarot-free #free-card-detail { color: #ebcf9a; text-decoration: underline; text-underline-offset: 3px; }
+.page-tarot-free #free-reset { grid-column: 1 / -1; justify-self: center; }
+@media (max-width: 560px) {
+    .page-tarot-free #free-result { grid-template-columns: 1fr; text-align: center; gap: .85rem; }
+    .page-tarot-free #free-card-image { width: 96px; justify-self: center; }
+}

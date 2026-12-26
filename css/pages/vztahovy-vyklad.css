@@ -38,7 +38,7 @@ button, a, input, textarea, summary { -webkit-tap-highlight-color: transparent; 
 .topbar > a:last-child:hover { color: var(--gold-light); }
 .hero {
   display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center;
-  gap: 35px; padding-top: 78px; padding-bottom: 90px;
+  gap: 35px; padding-top: 44px; padding-bottom: 48px;
 }
 .eyebrow {
   font-size: 11px; font-weight: 600; letter-spacing: 2.2px;
@@ -53,6 +53,8 @@ em { color: var(--gold-light); font-style: normal; }
 p { margin: 0 0 20px; }
 .lead { font-size: 16px; max-width: 485px; color: #c7bfd7; }
 .hero-copy { min-width: 0; }
+.hero-copy #continuation-context + .lead { font-style: italic; }
+#continuation-context:not([hidden]) + .lead { display: none; }
 .continuation-context {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 15px; align-items: center;
   max-width: 540px; margin: 0 0 24px; padding: 14px 16px;
@@ -105,11 +107,6 @@ p { margin: 0 0 20px; }
 .card-right { transform: translate(105px, 9px) rotate(14deg); }
 .card-center { transform: translateY(-18px); box-shadow: 0 24px 50px #000b, 0 0 30px #cb9c5220; }
 .art-caption { position: absolute; bottom: -5px; font: italic 14px Georgia, serif; color: #c6b38f; }
-.promise-strip {
-  display: flex; justify-content: center; gap: 70px; padding: 23px 24px;
-  border-block: 1px solid var(--line); font-size: 12px;
-  letter-spacing: .5px; color: #d2c5ab; background: #b28c4106;
-}
 .sample-section { padding-top: 90px; padding-bottom: 50px; }
 .section-intro { max-width: 650px; margin: 0 auto 40px; text-align: center; }
 .section-intro > p:last-child { color: var(--muted); font-size: 14px; }
@@ -139,7 +136,7 @@ body[data-atlas-polish="vztahovy-vyklad"] .included {
 }
 .included p { font-size: 15px; color: #d0cadb; }
 .muted { color: var(--muted) !important; font-size: 13px !important; }
-.order-section { background: radial-gradient(ellipse at 15% 40%, #28143d70, transparent 58%), #0c0a17; border-block: 1px solid var(--line); padding: 75px 0; }
+.order-section { background: radial-gradient(ellipse at 15% 40%, #28143d70, transparent 58%), #0c0a17; border-block: 1px solid var(--line); padding: 46px 0; }
 .order-grid { display: grid; grid-template-columns: .85fr 1.15fr; gap: 90px; }
 .order-grid > div > p:not(.eyebrow):not(.price) { font-size: 14px; color: var(--muted); }
 .order-grid > div > a { font-size: 13px; color: var(--gold-light); }
@@ -178,15 +175,17 @@ footer nav { display: flex; gap: 24px; font-size: 12px; color: var(--muted); }
   .brand { font-size: 14px; gap: 7px; }
   .brand img { width: 28px; height: 28px; }
   .topbar > a:last-child { font-size: 10px; max-width: 108px; text-align: right; }
-  .hero { grid-template-columns: 1fr; padding-top: 40px; padding-bottom: 40px; gap: 12px; }
+  .hero { grid-template-columns: 1fr; padding-top: 28px; padding-bottom: 24px; gap: 8px; }
   h1 { letter-spacing: -.5px; }
-  .hero-art { min-height: 340px; overflow: hidden; }
-  .orbit { width: 290px; height: 290px; }
-  .card { width: 135px; height: auto; }
-  .card-left { transform: translate(-83px, 9px) rotate(-14deg); }
-  .card-right { transform: translate(83px, 9px) rotate(14deg); }
-  .art-caption { font-size: 12px; bottom: 0; }
-  .promise-strip { gap: 12px; font-size: 10px; justify-content: space-between; padding: 18px 20px; }
+  .hero-art { min-height: 216px; overflow: hidden; }
+  .orbit { width: 208px; height: 208px; }
+  .card { width: 90px; height: auto; }
+  .card-left { transform: translate(-64px, 0) rotate(-14deg); }
+  .card-right { transform: translate(64px, 0) rotate(14deg); }
+  .art-caption { display: none; }
+  .price { margin: 10px 0; font-size: 26px; }
+  #order-heading { margin-bottom: 12px; }
+  .order-grid > div > p { margin: 8px 0; }
   .sample-section { padding-top: 55px; }
   .sample { padding: 27px 22px; border-radius: 14px; }
   .sample blockquote { font-size: 21px; }
@@ -202,7 +201,7 @@ footer nav { display: flex; gap: 24px; font-size: 12px; color: var(--muted); }
   .sample h3 { font-size: 23px; }
   .included, .order-grid { grid-template-columns: 1fr; gap: 26px; }
   .included { padding-top: 30px; padding-bottom: 40px; }
-  .order-section { padding: 45px 0; }
+  .order-section { padding: 28px 0; }
   form { padding: 22px; }
   .faq { padding-top: 50px; padding-bottom: 50px; }
   footer { align-items: flex-start; flex-direction: column; }

@@ -38,6 +38,7 @@
 
 .partner-calculator__field input:focus-visible,
 .partner-calculator__submit:focus-visible,
+.partner-result-card summary:focus-visible,
 .partner-result-card a:focus-visible {
     outline: 2px solid #dec28b;
     outline-offset: 3px;
@@ -118,6 +119,18 @@
 .partner-result-card__summary {
     margin: 0 0 1rem;
     color: #c1ccd5;
+}
+
+.partner-result-card details {
+    color: #c1ccd5;
+    line-height: 1.65;
+    margin-bottom: 0.6rem;
+}
+
+.partner-result-card summary {
+    color: #dec28b;
+    cursor: pointer;
+    padding-block: 0.65rem;
 }
 
 .partner-result-card__question {

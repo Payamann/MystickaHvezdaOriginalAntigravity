@@ -31,6 +31,13 @@ test.describe('Partnerská numerologie', () => {
         await expect(result).not.toContainText(/procent|skóre shody|vztah vydrží/i);
         expect(page.url()).not.toContain('1990-05-14');
         expect(page.url()).not.toContain('1992-02-08');
+        await cards.first().locator('summary').click();
+        await expect(cards.first().locator('details p')).toContainText('5 + 5 + 1 = 11.');
+        await expect(cards.last().locator('details p')).toBeHidden();
+        await cards.last().locator('summary').press('Enter');
+        await expect(cards.last().locator('details p')).toBeVisible();
+        await expect(cards.last().locator('details p')).toContainText('8 + 2 + 3 = 13.');
+        await expect(cards.last().locator('details p')).toContainText('1 + 3 = 4.');
         await result.scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath('pair-result.png') });
         const storedValues = await page.evaluate(() => Object.values(localStorage));
@@ -48,6 +55,16 @@ test.describe('Partnerská numerologie', () => {
         await page.getByRole('button', { name: 'Spočítat životní čísla' }).click();
 
         await expect(page.locator('.partner-result-card__number')).toHaveText(['22', '33']);
+        await expect(page.locator('.partner-result-card details p')).toContainText(['11 + 3 + 8 = 22.', '22 + 3 + 8 = 33.']);
+    });
+
+    test('ukáže oba kroky redukce a zachová mezivýsledek 11', async ({ page }) => {
+        await page.locator('#partner-date-a').fill('1990-09-09');
+        await page.locator('#partner-date-b').fill('1990-09-19');
+        await page.getByRole('button', { name: 'Spočítat životní čísla' }).click();
+        await expect(page.locator('.partner-result-card details p')).toContainText([
+            '9 + 9 + 1 = 19. 1 + 9 = 10. 1 + 0 = 1.', '1 + 9 + 1 = 11.'
+        ]);
     });
 
     test('odmítne budoucí datum a přesune fokus na chybné pole', async ({ page }) => {

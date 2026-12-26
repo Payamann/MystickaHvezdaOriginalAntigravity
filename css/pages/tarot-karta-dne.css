@@ -192,6 +192,7 @@
 }
 
 .tarot-daily-card-result {
+    scroll-margin-top: 96px;
     display: grid;
     grid-template-columns: minmax(150px, 0.72fr) minmax(0, 1fr);
     gap: clamp(1rem, 3vw, 1.8rem);
@@ -316,4 +317,22 @@
     .tarot-daily-card-result h3 {
         font-size: 1.45rem;
     }
+}
+#tarot-share-manual:not([hidden]) {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    margin-top: 1rem;
+    padding: .8rem;
+    background: #0e2031;
+    color: #f2eadc;
+    border: 1px solid #dec28b;
+    border-radius: .6rem;
+    font: inherit;
+    resize: vertical;
+}
+
+/* Keep the retry target still when an error shifts the form under the pointer. */
+.page-tarot-daily .mh-email-bridge__btn:hover {
+    transform: none;
 }

@@ -14,5 +14,14 @@ export function getDailyCardIndex(cardCount, date = new Date()) {
 export function getDailyCardPractice(name) {
     const practice = practices[name];
     if (!practice || !descriptions[name]) throw new Error('Daily card practice unavailable');
-    return { question: practice[0], action: practice[1], observation: descriptions[name].interpretation, meaning: descriptions[name].meaning };
+    const { image, meaning, interpretation } = descriptions[name];
+    return { question: practice[0], action: practice[1], observation: interpretation, meaning, image };
+}
+
+// Keep the generated deck order identical to tarot-cards.json so dates stay stable.
+export function getDailyCard(date = new Date()) {
+    const names = Object.keys(descriptions);
+    const name = names[getDailyCardIndex(names.length, date)];
+    const practice = getDailyCardPractice(name);
+    return { name, practice, image: practice.image, meaning: practice.meaning, dateKey: getPragueDateKey(date) };
 }

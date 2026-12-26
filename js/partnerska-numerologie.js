@@ -2,7 +2,8 @@ import {
     NUMBER_MEANINGS,
     calculateLifePath,
     getTodayIsoDate,
-    isValidBirthDate
+    isValidBirthDate,
+    reduceToSingleDigit
 } from './utils/numerology-logic.js';
 
 const REFLECTION_QUESTIONS = {
@@ -69,7 +70,27 @@ function validateDates(today) {
     return true;
 }
 
-function buildResultCard(number, label) {
+function buildCalculation(date, number, label) {
+    const [year, month, day] = date.split('-').map(part => reduceToSingleDigit(part));
+    const total = day + month + year;
+    const details = document.createElement('details');
+    const heading = document.createElement('summary');
+    heading.textContent = `Jak vyšlo číslo ${number}?`;
+    heading.setAttribute('aria-label', `${heading.textContent} ${label}`);
+    const steps = document.createElement('p');
+    steps.textContent = `Číslice dne, měsíce a roku sčítáme zvlášť, dokud nezbude jedna číslice nebo mistrovské číslo 11, 22 či 33. `
+        + `Den + měsíc + rok dává ${day} + ${month} + ${year} = ${total}.`;
+    let remaining = total;
+    while (remaining > 9 && remaining !== number) {
+        const digits = String(remaining).split('').map(Number);
+        remaining = digits.reduce((sum, digit) => sum + digit, 0);
+        steps.textContent += ` ${digits.join(' + ')} = ${remaining}.`;
+    }
+    details.append(heading, steps);
+    return details;
+}
+
+function buildResultCard(number, label, date) {
     const meaning = NUMBER_MEANINGS[number];
     const card = document.createElement('article');
     card.className = 'partner-result-card';
@@ -97,15 +118,15 @@ function buildResultCard(number, label) {
     link.href = `/numerologie/zivotni-cislo-${number}.html`;
     link.textContent = `Prozkoumat význam čísla ${number}`;
 
-    card.append(personLabel, value, title, summary, question, link);
+    card.append(personLabel, value, title, summary, buildCalculation(date, number, label), question, link);
     return card;
 }
 
 function renderResult(numbers) {
     if (!result || !resultCards) return;
     resultCards.replaceChildren(
-        buildResultCard(numbers[0], 'První osoba'),
-        buildResultCard(numbers[1], 'Druhá osoba')
+        buildResultCard(numbers[0], 'První osoba', dateInputs[0].value),
+        buildResultCard(numbers[1], 'Druhá osoba', dateInputs[1].value)
     );
     result.hidden = false;
     result.focus({ preventScroll: true });
@@ -123,9 +144,9 @@ function renderResult(numbers) {
 }
 
 if (form && dateInputs.length === 2) {
-    const today = getTodayIsoDate();
     dateInputs.forEach(input => {
-        input.max = today;
+        input.max = getTodayIsoDate();
+        input.addEventListener('focus', () => { input.max = getTodayIsoDate(); });
         input.addEventListener('input', () => {
             markFieldValid(input);
             clearError();
@@ -138,6 +159,7 @@ if (form && dateInputs.length === 2) {
         clearError();
         clearResult();
 
+        const today = getTodayIsoDate();
         if (!validateDates(today)) return;
 
         const numbers = dateInputs.map(input => calculateLifePath(input.value, today));

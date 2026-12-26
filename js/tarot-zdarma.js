@@ -1,19 +1,53 @@
-// Fixed illustrative examples, separate from the actual tarot draw.
-const previewCards = [
- ['hvezda', 'Hvězda', 'Co ti pomáhá znovu najít klid a směr?'],
- ['slunce', 'Slunce', 'Kterou jednoduchou radost si dnes můžeš dopřát?'],
- ['soud', 'Soud', 'Na kterou zkušenost se dnes můžeš podívat s odstupem?']
-];
-document.addEventListener('click', (event) => {
- const button = event.target.closest('[data-action="flipCard"][data-preview-card]');
- if (!button) return;
- const card = previewCards[Number(button.dataset.previewCard)];
- if (!card) return;
- const [slug, name, message] = card;
- const image = button.querySelector('img');
- image.src = `/img/tarot-v2/tarot_${slug}.webp`;
- image.alt = name;
- button.classList.add('flipped');
- button.setAttribute('aria-label', `${name}: ${message}`);
- document.getElementById('tarot-demo-caption').textContent = `${name} — ${message} Toto je ukázka, vlastní kartu si vytáhneš v nástroji.`;
-});
+import deck from '../data/generated/tarot-card-hub.js';
+import { getDailyCardPractice } from './utils/daily-tarot.js';
+
+const draw = document.getElementById('free-draw');
+const names = Object.keys(deck);
+
+if (draw && names.length) {
+    const choices = draw.querySelector('.card-row');
+    const hint = draw.querySelector('.free-draw-hint');
+    const result = document.getElementById('free-result');
+    const picture = document.getElementById('free-card-image');
+    const detail = document.getElementById('free-card-detail');
+    let lastChoice;
+
+    function showReading(event) {
+        const button = event.target.closest('button');
+        if (!button || choices.hidden) return;
+        lastChoice = button;
+        const name = names[Math.floor(Math.random() * names.length)];
+        const card = getDailyCardPractice(name);
+        const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+        picture.hidden = false;
+        picture.src = card.image.replace(/\.webp$/, '-360.webp');
+        document.getElementById('free-card-name').textContent = name;
+        document.getElementById('free-meaning').textContent = card.observation;
+        document.getElementById('free-reflection').textContent = card.question;
+        document.getElementById('free-action').textContent = card.action;
+        detail.href = '/tarot-vyznam/' + slug + '.html';
+        detail.textContent = name + ' – podrobný význam';
+        choices.hidden = true;
+        hint.hidden = true;
+        result.hidden = false;
+        result.focus({ preventScroll: true });
+        result.scrollIntoView({ block: 'nearest' });
+        try {
+            window.MH_ANALYTICS?.trackFirstValueCompleted?.('tarot', {
+                source: 'tarot_free_landing', spread: 'single_card'
+            });
+        } catch { /* The reading works independently of analytics. */ }
+    }
+
+    picture.addEventListener('error', () => { picture.hidden = true; });
+    choices.addEventListener('click', showReading);
+    document.getElementById('free-reset').addEventListener('click', () => {
+        result.hidden = true;
+        choices.hidden = false;
+        hint.hidden = false;
+        lastChoice.focus();
+    });
+    draw.hidden = false;
+    document.getElementById('free-fallback').hidden = true;
+}

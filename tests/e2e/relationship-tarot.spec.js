@@ -19,7 +19,8 @@ async function prepare(page, enabled = true, funnelEvents = null, productOverrid
 test('sample, images, legal links and mobile layout are usable before purchase', async ({ page, request }, testInfo) => {
     await prepare(page, false);
     await page.goto('/vztahovy-vyklad.html');
-    await expect(page.locator('#availability')).toContainText('zatím nejsou spuštěné');
+    await expect(page.locator('#availability')).toContainText('pozastavené');
+    await expect(page.locator('#retry-availability')).toBeHidden();
     await expect(page.locator('#checkout-button')).toBeDisabled();
     await expect(page.locator('.disclosure')).toContainText('Výklad vzniká automaticky');
     await expect(page.locator('#objednavka')).toContainText('automaticky připraví výklad a pošle ti ho e-mailem');
@@ -38,7 +39,7 @@ test('sample, images, legal links and mobile layout are usable before purchase',
         expect((await request.get(href)).status()).toBe(200);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('relationship-page.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('relationship-page.png'), fullPage: true, scale: 'css' });
     await page.locator('[data-reading-cta="hero"]').press('Enter');
     await expect(page).toHaveURL(/#objednavka$/);
     await expect(page.locator('#objednavka')).toBeFocused();
@@ -46,6 +47,40 @@ test('sample, images, legal links and mobile layout are usable before purchase',
     await expect(page.locator('#objednavka a[href="/kontakt.html"]')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.locator('#question')).toBeFocused();
+});
+
+test('a short free question needs context before checkout and can be fixed in place', async ({ page }) => {
+    const events = [];
+    await prepare(page, true, events);
+    await page.addInitScript(() => {
+        sessionStorage.setItem('mh_relationship_question', JSON.stringify({
+            question: 'Mám se ozvat?', at: Date.now()
+        }));
+    });
+    const attempts = [];
+    await page.route('**/api/vztahovy-vyklad/checkout', route => {
+        attempts.push(route.request().postDataJSON());
+        return route.fulfill({ status: 502, json: { error: 'Testovací odpověď.' } });
+    });
+    await page.goto('/vztahovy-vyklad.html?source=tarot_yes_no_result');
+    const question = page.locator('#question');
+    await expect(question).toHaveValue('Mám se ozvat?');
+    await expect(page.locator('#question-context')).toBeVisible();
+    await page.locator('#email').fill('qa@example.com');
+    await page.locator('#consent').check();
+    await page.locator('#checkout-button').click();
+    await expect(question).toBeFocused();
+    await question.fill('         Mám se ozvat?         ');
+    await page.locator('#checkout-button').click();
+    await expect(question).toBeFocused();
+    expect(attempts).toHaveLength(0);
+    const expanded = 'Mám se ozvat? Po poslední hádce spolu týden nemluvíme.';
+    await question.fill(expanded);
+    await expect(page.locator('#question-context')).toBeHidden();
+    await page.locator('#checkout-button').click();
+    await expect(page.locator('#form-error')).toContainText('Testovací odpověď.');
+    expect(attempts.map(body => body.question)).toEqual([expanded]);
+    expect(JSON.stringify(events)).not.toContain('Mám se ozvat');
 });
 
 test('checkout sends only required fields and preserves input after a failure', async ({ page }) => {
@@ -187,6 +222,7 @@ test('tarot entry is gated by availability and carries only source in the URL', 
     await prepare(page, false, funnelEvents);
     await page.goto('/tarot-laska.html?utm_source=google');
     await expect(page.locator('[data-relationship-offer]')).toBeHidden();
+    for (const link of await page.locator('[data-relationship-link]').all()) await expect(link).toBeHidden();
     await prepare(page, true, funnelEvents);
     await page.reload();
     const offer = page.locator('[data-relationship-offer]');
@@ -200,6 +236,58 @@ test('tarot entry is gated by availability and carries only source in the URL', 
     await expect(page.locator('#checkout-button')).toBeEnabled();
     await expect.poll(() => funnelEvents.some(event => event.eventName === 'one_time_product_cta_clicked'
         && event.metadata?.acquisition_channel === 'google')).toBe(true);
+});
+
+test('love intro records one visible offer and preserves the journey to the form', async ({ page }, testInfo) => {
+    const events = [];
+    await prepare(page, true, events);
+    await page.goto('/tarot-laska.html');
+    const intro = page.locator('[data-relationship-link="tarot_love_intro"]');
+    const views = source => events.filter(e => e.source === source && e.eventName === 'one_time_offer_viewed');
+    await expect(intro).toBeVisible();
+    await intro.scrollIntoViewIfNeeded();
+    await expect.poll(() => views('tarot_love_intro').length).toBe(1);
+    expect(views('tarot_love_faq')).toHaveLength(0);
+    await page.screenshot({ path: testInfo.outputPath('love-intro.png') });
+    await page.locator('[data-relationship-link="tarot_love_faq"]').scrollIntoViewIfNeeded();
+    await expect.poll(() => views('tarot_love_faq').length).toBe(1);
+    await intro.scrollIntoViewIfNeeded();
+    await intro.click();
+    await expect(page).toHaveURL(/vztahovy-vyklad.html\?source=tarot_love_intro#ukazka$/);
+    await expect(page.locator('#ukazka h2')).toBeInViewport();
+    await page.locator('[data-reading-cta="sample"]').click();
+    await expect(page.locator('#question')).toBeInViewport();
+    await page.locator('#question').fill('Soukromá otázka pro kontrolu měření');
+    const flow = views('tarot_love_intro')[0].metadata.flow_id;
+    expect(flow).toBeTruthy();
+    await expect.poll(() => events.filter(e => e.source === 'tarot_love_intro' &&
+        e.metadata.flow_id === flow).map(e => e.eventName)).toEqual(expect.arrayContaining([
+        'one_time_product_cta_clicked', 'one_time_product_viewed', 'one_time_form_started'
+    ]));
+    expect(views('tarot_love_intro')).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain('Soukromá otázka');
+});
+
+test('love examples carry only a topic and remain editable without a paid product', async ({ page }) => {
+    await prepare(page, false);
+    for (const intent of ['love_feelings', 'relationship_return', 'relationship_future']) {
+        await page.goto('/tarot-laska.html');
+        const example = page.locator(`.love-tarot-guides a[href*="intent=${intent}"]`);
+        const text = await example.innerText();
+        await example.click();
+        await expect(page.locator('#question-input')).toHaveValue(text);
+        expect(decodeURIComponent(page.url())).not.toContain(text);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.locator('#question-input').fill('Mám navrhnout prohlídku bytu?');
+    await page.locator('.tarot-card').first().press('Enter');
+    await expect(page.locator('#result-title')).toBeFocused();
+    await expect(page.locator('[data-relationship-offer]')).toBeHidden();
+    await page.locator('#btn-reset').click();
+    await expect(page.locator('#question-input')).toHaveValue('');
+    await page.goto('/tarot-ano-ne.html?intent=love_yes_no');
+    await expect(page.locator('#question-input')).toHaveValue('');
+    await expect(page.locator('#question-hint')).toContainText('ozvat');
 });
 
 test('yes/no free result leads to the one-time relationship offer without a membership upsell', async ({ page }) => {
@@ -391,6 +479,38 @@ for (const available of [true, false]) {
     });
 }
 
+test('a keyboard draw works on the free page without checkout and can be reset', async ({ page, request }, testInfo) => {
+    await prepare(page, false);
+    const checkouts = [];
+    await page.route('**/api/vztahovy-vyklad/checkout', route => {
+        checkouts.push(route.request().url());
+        return route.abort();
+    });
+    await page.goto('/tarot-zdarma.html');
+    await expect(page.locator('#free-fallback')).toBeHidden();
+    const choices = page.locator('#free-draw .demo-card');
+    await expect(choices).toHaveCount(3);
+    await page.screenshot({ path: testInfo.outputPath('free-start.png') });
+    await choices.nth(1).press('Enter');
+    await expect(page.locator('#free-result')).toBeFocused();
+    await expect(page.locator('#free-card-name')).not.toBeEmpty();
+    for (const id of ['free-meaning', 'free-reflection', 'free-action']) {
+        await expect(page.locator('#' + id)).not.toBeEmpty();
+    }
+    await expect.poll(() => page.locator('#free-card-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    const detail = page.locator('#free-card-detail');
+    await expect(detail).toContainText(await page.locator('#free-card-name').innerText());
+    expect((await request.get(await detail.getAttribute('href'))).status()).toBe(200);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('free-result.png') });
+    await page.locator('#free-reset').click();
+    await expect(choices.nth(1)).toBeFocused();
+    await choices.first().click();
+    await expect(page.locator('#free-result')).toBeVisible();
+    await expect(page).toHaveURL(/tarot-zdarma\.html$/);
+    expect(checkouts).toHaveLength(0);
+});
+
 test('free landing offers a direct paid path with the price shown before navigation', async ({ page }) => {
     await prepare(page);
     await page.goto('/tarot-zdarma.html');
@@ -402,15 +522,16 @@ test('free landing offers a direct paid path with the price shown before navigat
 });
 
 
-test('free landing CTA draws one anonymous card directly and consumes the start flag', async ({ page }) => {
+test('free landing fallback still opens one anonymous card when its module fails', async ({ page }) => {
     await prepare(page, false);
     let checkoutRequests = 0;
     await page.route('**/api/vztahovy-vyklad/checkout', route => {
         checkoutRequests += 1;
         return route.abort();
     });
+    await page.route('**/js/dist/tarot-zdarma*.js*', route => route.abort());
     await page.goto('/tarot-zdarma.html');
-    await page.locator('.tarot-hero .btn--primary').click();
+    await page.locator('#free-fallback').click();
     await expect(page.locator('#tarot-results')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#tarot-results .tarot-flip-card')).toHaveCount(1);
     await expect(page.locator('#interpretations-container')).not.toBeEmpty();
@@ -451,4 +572,30 @@ test('direct yes/no visitors can explicitly choose a relationship offer and keep
     await offer.locator('a').click();
     await expect(page.locator('#question')).toHaveValue('Jak otevřít rozhovor o tom, co potřebuji ve vztahu?');
     await expect(page.locator('#checkout-button')).toBeEnabled();
+});
+
+test('a transient verification failure recovers without another checkout', async ({ page }) => {
+    await prepare(page);
+    await page.clock.install();
+    const result = '**/api/vztahovy-vyklad/checkout-result?*';
+    await page.route(result, route => route.fulfill({ json: { status: 'paid', deliveryState: 'delivered' } }));
+    await page.route(result, route => route.fulfill({ status: 502 }), { times: 1 });
+    await page.goto('/vztahovy-vyklad.html?status=success&session_id=cs_test_example');
+    await expect(page.locator('#payment-message')).toContainText('nemůžeme ověřit');
+    await page.clock.fastForward(5100);
+    await expect(page.locator('#payment-message')).toContainText('doručení výkladu do e-mailu bylo potvrzeno');
+    await expect(page.locator('#objednavka')).toBeHidden();
+    await expect(page.locator('#retry-payment')).toBeHidden();
+});
+
+test('the first order step is above the example and reachable directly', async ({ page }, testInfo) => {
+    await prepare(page);
+    await page.goto('/vztahovy-vyklad.html');
+    await expect(page.locator('#checkout-button')).toBeEnabled();
+    await expect(page.locator('.hero a[href="#ukazka"]')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('order-start.png'), scale: 'css' });
+    await page.locator('[data-reading-cta="hero"]').click();
+    await expect(page.locator('#question')).toBeInViewport();
+    await expect(page.locator('#ukazka')).not.toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('order-form.png'), scale: 'css' });
 });

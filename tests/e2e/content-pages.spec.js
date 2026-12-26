@@ -547,11 +547,12 @@ test.describe('Tarot zdarma', () => {
         await page.goto('/tarot-zdarma.html');
         await waitForPageReady(page);
 
-        await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /jedné tarotové karty zdarma/);
+        await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /jednu ze 78 tarotových karet.*Zdarma/);
         await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /bez registrace/);
         await expect(page.locator('script[src*="secondary-pages-copy-fixes"]')).toHaveCount(0);
-        await expect(page.locator('.section__text').first()).toContainText('Celý vícekartový výklad je součástí členství');
-        await expect(page.locator('main')).toContainText('Bez registrace, bez platební karty, s jasným dalším krokem');
+        await expect(page.locator('main')).toContainText('Celé rozklady tří nebo deseti karet jsou dostupné v členství');
+        await expect(page.locator('main')).toContainText('Bez registrace a platební karty');
+        await expect(page.locator('#free-draw')).toBeVisible();
         await expect(page.locator('main')).toContainText('Jak z výkladu získat víc');
         await expect(page.locator('main')).toContainText('Bez osudových jistot');
 
@@ -612,6 +613,8 @@ test.describe('Tarot karta dne', () => {
         await page.fill('#horoscope-email-input', 'e2e-daily@example.com');
         await page.selectOption('#horoscope-sign-select', 'Panna');
         await page.locator('#horoscope-subscribe-btn').click();
+        await expect(page.locator('#horoscope-subscribe-error')).toContainText('Testovací chyba odběru.');
+        await expect(page.locator('#horoscope-subscribe-btn')).toHaveCSS('transform', 'none');
         await expect(page.locator('#horoscope-subscribe-btn')).toBeEnabled();
         await expect(page.locator('#horoscope-email-input')).toHaveValue('e2e-daily@example.com');
         await expect(page.locator('#horoscope-sign-select')).toHaveValue('Panna');
@@ -665,6 +668,55 @@ test.describe('Tarot karta dne', () => {
             feature: 'tarot',
             intent: 'daily_card'
         }));
+    });
+
+    test('karta dne se otevře prvním kliknutím a po pražské půlnoci se obnoví', async ({ page }) => {
+        await page.clock.install({ time: new Date('2026-12-11T22:55:00Z') });
+        await page.goto('/tarot-karta-dne.html');
+        await waitForPageReady(page);
+        const primary = page.locator('[data-analytics-cta="tarot_daily_card_landing_primary"]');
+        const result = page.locator('#tarot-daily-card-result');
+        await primary.press('Enter');
+        await expect(result).toHaveAttribute('data-state', 'revealed');
+        await expect(result).toBeFocused();
+        await expect(page.locator('#tarot-daily-date')).toContainText('2026-12-11');
+        const previous = await page.locator('#tarot-daily-card-name').innerText();
+        await primary.click();
+        await expect(page.locator('#tarot-daily-card-name')).toHaveText(previous);
+        await page.evaluate(() => {
+            window.Auth = {
+                isLoggedIn: () => true,
+                saveReading: (type, data) => new Promise(resolve => {
+                    window.finishYesterday = () => resolve({ id: 'yesterday', type, data });
+                })
+            };
+        });
+        const save = page.locator('#tarot-daily-save-profile');
+        await save.click();
+        await expect(save).toBeDisabled();
+        await page.clock.fastForward(360000);
+        await page.locator('#tarot-daily-reveal').click();
+        await page.evaluate(() => window.finishYesterday());
+        await expect(save).toBeEnabled();
+        expect(await page.evaluate(() => window.__lastTarotDailySavedReading)).toBeNull();
+        await expect(page.locator('#tarot-daily-date')).toContainText('2026-12-12');
+        await expect(page.locator('#tarot-daily-card-name')).toHaveText('Devítka mečů');
+        await expect(page.locator('#tarot-daily-card-question')).toContainText('Co je obava');
+        await expect(page.locator('#tarot-daily-card-advice')).toContainText('Zapiš jednu starost');
+        await expect(page.locator('#tarot-daily-card-detail')).toHaveAttribute('href', /devitka-mecu\.html/);
+        await expect(page.locator('#tarot-daily-card-name')).toBeInViewport();
+    });
+
+    test('karta dne se otočí bez dodatečného požadavku na balíček', async ({ page }) => {
+        let requests = 0;
+        await page.route('**/data/tarot-cards.json*', route => { requests++; return route.abort(); });
+        await page.goto('/tarot-karta-dne.html');
+        await waitForPageReady(page);
+        await page.locator('[data-analytics-cta="tarot_daily_card_landing_primary"]').click();
+        await expect(page.locator('#tarot-daily-card-result')).toHaveAttribute('data-state', 'revealed');
+        await expect(page.locator('#tarot-daily-card-question')).not.toBeEmpty();
+        await expect(page.locator('#tarot-daily-card-image')).toHaveAttribute('src', /tarot-v2\/tarot_(?!card_back)/);
+        expect(requests).toBe(0);
     });
 
     test('karta dne měří první výsledek jednou i při chybě analytiky', async ({ page }) => {
@@ -733,6 +785,61 @@ test.describe('Tarot karta dne', () => {
         expect(download.suggestedFilename()).toMatch(/^tarot-karta-dne-.+\.png$/);
     });
 
+    test('sdílení karty neposílá parametry návratu a rozlišuje kopii od sdílení', async ({ page }) => {
+        await page.goto('/tarot-karta-dne.html?source=tarot_daily_card_profile_save_return&intent=save_daily_card&extra=private-marker');
+        await waitForPageReady(page);
+        const button = page.locator('#tarot-daily-share');
+        await expect(button).toBeVisible();
+        await page.evaluate(() => {
+            window.cardShares = [];
+            window.cardShareEvents = [];
+            window.MH_ANALYTICS = { trackAction: name => window.cardShareEvents.push(name) };
+            Object.defineProperty(navigator, 'share', { configurable: true, value: async payload => window.cardShares.push(payload) });
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+                writeText: async text => window.cardShares.push(text)
+            } });
+        });
+        await button.click();
+        await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+        await button.click();
+        await expect(button).toHaveText('Zkopírováno');
+        const shares = await page.evaluate(() => window.cardShares);
+        const target = new URL('/tarot-karta-dne.html#denni-karta', page.url()).href;
+        expect(shares[0].url).toBe(target);
+        expect(shares[1]).toBe(shares[0].text + ' ' + target);
+        expect(JSON.stringify(shares)).not.toContain('private-marker');
+        const actions = await page.evaluate(() => window.cardShareEvents.filter(name => /^tarot_daily_card_(shared|copied)$/.test(name)));
+        expect(actions).toEqual(['tarot_daily_card_shared', 'tarot_daily_card_copied']);
+    });
+
+    test('sdílení karty při odmítnutí schránky nabídne text a zrušení obrázku nehlásí úspěch', async ({ page }) => {
+        await page.goto('/tarot-karta-dne.html?source=private-marker');
+        await waitForPageReady(page);
+        await page.locator('#tarot-daily-reveal').click();
+        await page.evaluate(() => {
+            window.cardShareEvents = [];
+            window.MH_ANALYTICS = { trackAction: name => window.cardShareEvents.push(name) };
+            Object.defineProperty(navigator, 'share', { value: undefined });
+            Object.defineProperty(navigator, 'clipboard', { value: {
+                writeText: async () => { throw new Error('denied'); }
+            } });
+            window.MH_SHARE_IMAGE = { shareOrDownload: async () => {
+                window.cancelledCardImage = true;
+                return 'cancelled';
+            } };
+        });
+        await page.locator('#tarot-daily-share').click();
+        const manual = page.locator('#tarot-share-manual');
+        await expect(manual).toBeFocused();
+        await expect(manual).toHaveValue(/tarot-karta-dne\.html#denni-karta$/);
+        expect(await manual.inputValue()).not.toContain('private-marker');
+        const save = page.locator('#tarot-daily-save-image');
+        await save.click();
+        await expect.poll(() => page.evaluate(() => window.cancelledCardImage)).toBe(true);
+        await expect(save).toHaveText('Uložit obrázek');
+        expect(await page.evaluate(() => window.cardShareEvents.filter(name => /shared|copied|saved/.test(name)))).toEqual([]);
+    });
+
     test('uložení karty do profilu pošle hosta na registraci s kontextem', async ({ page }) => {
         await page.goto('/tarot-karta-dne.html');
         await waitForPageReady(page);
@@ -783,9 +890,6 @@ test.describe('Tarot karta dne', () => {
                 id: 'user-daily-tarot',
                 email: 'tarot@example.test'
             }));
-            sessionStorage.setItem('mh_pending_tarot_daily_profile_save', JSON.stringify({
-                dateKey: new Date().toISOString().slice(0, 10)
-            }));
         });
 
         await page.route('**/api/auth/profile', route => route.fulfill({
@@ -815,6 +919,16 @@ test.describe('Tarot karta dne', () => {
             });
         });
 
+        await page.clock.setFixedTime(new Date('2026-07-14T22:30:00Z'));
+        await page.goto('/tarot-karta-dne.html');
+        await page.locator('#tarot-daily-reveal').click();
+        await expect(page.locator('#tarot-daily-card-result')).toHaveAttribute('data-state', 'revealed');
+        const card = await page.locator('#tarot-daily-card-name').textContent();
+        await page.evaluate(card => {
+            sessionStorage.setItem('mh_pending_tarot_daily_profile_save', JSON.stringify({
+                dateKey: '2026-07-15', card
+            }));
+        }, card);
         await page.goto('/tarot-karta-dne.html?source=tarot_daily_card_profile_save_return&intent=save_daily_card#denni-karta');
         await waitForPageReady(page);
 
@@ -832,6 +946,21 @@ test.describe('Tarot karta dne', () => {
         }));
 
         await expect.poll(() => page.evaluate(() => sessionStorage.getItem('mh_pending_tarot_daily_profile_save'))).toBeNull();
+        for (const pending of [null, { dateKey: '2026-07-14', card }, { dateKey: '2026-07-15', card: 'Jiná karta' }]) {
+            if (pending) {
+                await page.evaluate(value => {
+                    sessionStorage.setItem('mh_pending_tarot_daily_profile_save', JSON.stringify(value));
+                }, pending);
+            }
+            await page.reload();
+            await waitForPageReady(page);
+            await expect(saveProfileButton).toHaveText('Uložit do profilu');
+            await expect(saveProfileButton).toBeEnabled();
+            expect(savedPayloads).toHaveLength(1);
+        }
+        await saveProfileButton.click();
+        await expect(saveProfileButton).toHaveText('Uloženo v profilu');
+        expect(savedPayloads).toHaveLength(2);
     });
 
     test('přihlášenému uživateli uloží denní kartu přes existující profil API', async ({ page }) => {

@@ -5,7 +5,7 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
  */
 (function () {
     // Verdikt, vysvětlení (proč) a konkrétní další krok pro každou ze 78 karet.
-    // Jména karet odpovídají klíčům v data/tarot-cards.json (obrázek).
+    // Obrázky i texty jsou ve stejné sestavené knihovně jako Karta dne.
     const CARD_DIRECTIONS = {
     "Blázen": "ano",
     "Mág": "ano",
@@ -86,10 +86,10 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
     "Královna pentáklů": "ano",
     "Král pentáklů": "ano"
 };
-    const CARD_VERDICTS = Object.fromEntries(Object.entries(CARD_DIRECTIONS).map(([name, verdict]) => {
+    const cardPool = Object.entries(CARD_DIRECTIONS).map(([name, verdict]) => {
         const practice = getDailyCardPractice(name);
-        return [name, { verdict, proc: `${practice.observation} ${practice.question}`, krok: practice.action }];
-    }));
+        return { name, verdict, proc: `${practice.observation} ${practice.question}`, krok: practice.action, image: practice.image };
+    });
 
     const VERDICT_META = {
         ano: { label: 'ANO', class: 'ano' },
@@ -97,7 +97,6 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
         nejasne: { label: 'NEJASNÉ', class: 'mozna' }
     };
 
-    const CARD_DATA_URL = 'data/tarot-cards.json?v=20261007-deck-v2';
     const FALLBACK_CARD_IMAGE = 'img/tarot-v2/tarot_card_back.webp';
 
     function applyCardImageFallback(image) {
@@ -109,8 +108,6 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
         };
     }
 
-    let cardPool = [];
-    let cardDataLoaded = false;
     let used = false;
     let lastResult = null;
     let pendingResultTimeout = null;
@@ -146,33 +143,6 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
         return result.saveRequestId;
     }
 
-    // Karty, u kterých v CARD_VERDICTS chybí odpovídající záznam v data/tarot-cards.json,
-    // se prostě přeskočí z losovacího poolu (obranné programování pro budoucí změny datasetu).
-    async function loadCardPool() {
-        if (cardDataLoaded) return cardPool;
-
-        try {
-            const response = await fetch(CARD_DATA_URL, { credentials: 'same-origin', cache: 'no-cache' });
-            if (!response.ok) throw new Error(`Tarot data failed: ${response.status}`);
-            const data = await response.json();
-
-            cardPool = Object.entries(CARD_VERDICTS)
-                .filter(([name]) => Boolean(data[name]))
-                .map(([name, info]) => ({
-                    name,
-                    verdict: info.verdict,
-                    proc: info.proc,
-                    krok: info.krok,
-                    image: data[name].image || FALLBACK_CARD_IMAGE
-                }));
-        } catch (error) {
-            console.warn('[Tarot ANO/NE] Nepodařilo se načíst kartotéku, používám nouzový výběr:', error.message);
-            cardPool = [];
-        }
-
-        cardDataLoaded = true;
-        return cardPool;
-    }
 
     function buildTarotYesNoResumeUrl(source = TAROT_YES_NO_RESULT_SOURCE) {
         const tarotUrl = new URL('/tarot.html', window.location.origin);
@@ -877,25 +847,7 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
 
     }
 
-    function pickCard() {
-        if (cardPool.length > 0) {
-            return cardPool[Math.floor(Math.random() * cardPool.length)];
-        }
-
-        // Nouzový výběr, kdyby se kartotéka nepodařila načíst (offline/chyba sítě).
-        const fallbackNames = Object.keys(CARD_VERDICTS);
-        const name = fallbackNames[Math.floor(Math.random() * fallbackNames.length)];
-        const info = CARD_VERDICTS[name];
-        return {
-            name,
-            verdict: info.verdict,
-            proc: info.proc,
-            krok: info.krok,
-            image: FALLBACK_CARD_IMAGE
-        };
-    }
-
-    async function flipCard(card, index) {
+    function flipCard(card, index) {
         if (used) return;
 
         const inputEl = document.getElementById('question-input');
@@ -944,13 +896,7 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
             c.setAttribute('aria-disabled', 'true');
         });
 
-        await loadCardPool();
-
-        // Uživatel mohl výklad během načítání kartotéky resetovat.
-        if (drawGeneration !== resultGeneration || !used) return;
-
-        // Vyhodnocení - losujeme skutečnou kartu ze 78 karet
-        const drawnCard = pickCard();
+        const drawnCard = cardPool[Math.floor(Math.random() * cardPool.length)];
         const meta = VERDICT_META[drawnCard.verdict] || VERDICT_META.nejasne;
         const key = drawnCard.verdict;
         const ans = {
@@ -1111,13 +1057,38 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
         }, 150);
     }
 
+    function showRelationshipExample() {
+        const input = document.getElementById('question-input');
+        const hint = document.getElementById('question-hint');
+        if (!input || !hint || input.value) return;
+        const examples = new Map([
+            ['love_yes_no', 'Má smysl se po delším tichu ozvat?'],
+            ['love_feelings', 'Mám se přímo zeptat, kam náš vztah směřuje?'],
+            ['relationship_return', 'Má smysl promluvit si o tom, co by se muselo změnit?'],
+            ['relationship_future', 'Mám teď otevřít téma společného bydlení?']
+        ]);
+        const example = examples.get(new URLSearchParams(window.location.search).get('intent'));
+        if (!example) return;
+        // Only a deliberately selected example fills the field. Never copy URL text.
+        const selected = window.location.hash === '#priklad';
+        if (selected) input.value = example;
+        const original = hint.textContent;
+        hint.textContent = selected ? 'Otázku si můžeš upravit před výběrem karty.' : 'Třeba „' + example + '“';
+        const restoreHint = () => {
+            hint.textContent = original;
+            input.removeEventListener('input', restoreHint);
+            document.getElementById('btn-reset')?.removeEventListener('click', restoreHint);
+        };
+        input.addEventListener('input', restoreHint);
+        document.getElementById('btn-reset')?.addEventListener('click', restoreHint);
+    }
+
     function initTarotAnoNe() {
+        showRelationshipExample();
         const cardsArea = document.getElementById('cards-area');
         const btnReset = document.getElementById('btn-reset');
         const btnSaveReading = document.getElementById('btn-save-reading');
         const btnSaveResultImage = document.getElementById('btn-save-result-image');
-
-        void loadCardPool();
 
         if (cardsArea) {
             cardsArea.addEventListener('click', (e) => {
@@ -1125,7 +1096,7 @@ import { getDailyCardPractice } from './utils/daily-tarot.js';
                 if (card) {
                     const idx = card.getAttribute('data-index');
                     if (idx !== null) {
-                        void flipCard(card, parseInt(idx));
+                        flipCard(card, parseInt(idx));
                     }
                 }
             });

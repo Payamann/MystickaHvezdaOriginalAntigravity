@@ -1,26 +1,11 @@
+import { getDailyCard, getPragueDateKey } from './utils/daily-tarot.js';
+
 (() => {
-    const DATA_URL = 'data/tarot-cards.json?v=20261007-deck-v2';
     const SOURCE = 'tarot_daily_card_widget';
     const FEATURE = 'tarot';
     const PROFILE_SAVE_RETURN_SOURCE = 'tarot_daily_card_profile_save_return';
     const PROFILE_SAVE_INTENT = 'save_daily_card';
     const PROFILE_SAVE_PENDING_KEY = 'mh_pending_tarot_daily_profile_save';
-
-    function getLocalDateKey(date = new Date()) {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, '0');
-        const day = String(date.getDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
-    }
-
-    function getDailyIndex(cardCount) {
-        const key = getLocalDateKey();
-        let hash = 0;
-        for (let i = 0; i < key.length; i += 1) {
-            hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
-        }
-        return Math.abs(hash) % cardCount;
-    }
 
     function slugify(value) {
         return String(value || '')
@@ -67,7 +52,7 @@
                 source: SOURCE,
                 feature: FEATURE,
                 card: cardName,
-                date_key: getLocalDateKey(),
+                date_key: getPragueDateKey(),
                 ...extra
             });
         } catch {
@@ -117,7 +102,7 @@
     function rememberProfileSaveIntent(card) {
         try {
             sessionStorage.setItem(PROFILE_SAVE_PENDING_KEY, JSON.stringify({
-                dateKey: getLocalDateKey(),
+                dateKey: card.dateKey,
                 card: card.name
             }));
         } catch {
@@ -134,10 +119,7 @@
     }
 
     function dailyAdvice(card) {
-        const meaning = String(card.meaning || '').toLowerCase();
-        return meaning
-            ? `Konkrétní krok: všimni si dnes tématu „${meaning}“ a udělej jednu malou věc, která s ním bude v souladu.`
-            : 'Konkrétní krok: vezmi kartu jako jemnou připomínku a vyber si jednu věc, kterou dnes nebudeš odkládat.';
+        return `Konkrétní krok: ${card.practice.action}`;
     }
 
     function isProfileSaveReturn() {
@@ -147,25 +129,22 @@
     }
 
     function shouldAutoSaveProfileReturn(card) {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('source') === PROFILE_SAVE_RETURN_SOURCE) return true;
-
+        // A return URL can be bookmarked or refreshed after the original save.
         const pending = readPendingProfileSave();
-        return pending?.dateKey === getLocalDateKey()
-            && (!pending.card || pending.card === card.name);
+        return pending?.dateKey === card.dateKey && pending.card === card.name;
     }
 
     function buildProfileReadingPayload(card) {
         return {
             spreadType: 'Tarot karta dne',
             source: SOURCE,
-            dateKey: getLocalDateKey(),
+            dateKey: card.dateKey,
             cards: [{
                 name: card.name,
                 position: 'Karta dne',
                 meaning: card.meaning || ''
             }],
-            response: `${card.meaning || 'Symbol pro dnešní energii.'}\n\n${dailyAdvice(card)}`
+            response: `${card.practice.observation}\n\n${card.practice.question}\n\n${dailyAdvice(card)}`
         };
     }
 
@@ -240,7 +219,7 @@
 
         ctx.fillStyle = 'rgba(233,227,215,0.72)';
         ctx.font = '500 30px Inter, Arial, sans-serif';
-        ctx.fillText(getLocalDateKey(), centerX, 272);
+        ctx.fillText(card.dateKey, centerX, 272);
 
         let cardImage = null;
         try {
@@ -297,30 +276,34 @@
 
         try {
             const canvas = await drawDailyTarotResultCard(card);
-            const fileName = `tarot-karta-dne-${slugify(card.name)}-${getLocalDateKey()}.png`;
+            const fileName = `tarot-karta-dne-${slugify(card.name)}-${card.dateKey}.png`;
 
             if (window.MH_SHARE_IMAGE?.shareOrDownload) {
                 const outcome = await window.MH_SHARE_IMAGE.shareOrDownload({
                     canvas,
                     fileName,
                     shareTitle: `Tarot karta dne: ${card.name}`,
-                    shareText: `Moje tarot karta dne je ${card.name}. Vytáhni si tu svoji na mystickahvezda.cz`,
+                    shareText: `Moje karta dne je ${card.name}. Podívej se na kartu dne na mystickahvezda.cz.`,
                     eventBase: 'tarot_daily_card_image',
                     metadata: {
                         source: SOURCE,
                         feature: FEATURE,
                         card: card.name,
-                        date_key: getLocalDateKey()
+                        date_key: card.dateKey
                     }
                 });
-                saveButton.textContent = outcome === 'shared' ? 'Sdíleno' : 'Obrázek uložen';
+                if (outcome === 'cancelled') {
+                    saveButton.textContent = previousText;
+                } else {
+                    saveButton.textContent = outcome === 'shared' ? 'Sdíleno' : 'Obrázek uložen';
+                }
             } else {
                 const link = document.createElement('a');
                 link.download = fileName;
                 link.href = canvas.toDataURL('image/png');
                 link.click();
                 saveButton.textContent = 'Obrázek uložen';
-                trackDailyCard('tarot_daily_card_image_saved', card.name, { format: 'png' });
+                trackDailyCard('tarot_daily_card_image_saved', card.name, { format: 'png', date_key: card.dateKey });
             }
         } catch (error) {
             console.warn('[Tarot karta dne] Save image failed:', error.message);
@@ -333,39 +316,48 @@
         }
     }
 
-    async function loadCards() {
-        const response = await fetch(DATA_URL, { credentials: 'same-origin', cache: 'no-cache' });
-        if (!response.ok) throw new Error(`Tarot data failed: ${response.status}`);
-        const cards = await response.json();
-        return Object.entries(cards).map(([name, card]) => ({ name, ...card }));
-    }
 
     function setupShareButton(shareButton, cardName, card) {
         if (!shareButton) return;
 
+        const manual = document.getElementById('tarot-share-manual');
+        if (manual) {
+            manual.hidden = true;
+            manual.value = '';
+        }
         shareButton.hidden = false;
+        shareButton.textContent = 'Sdílet kartu';
         shareButton.onclick = async () => {
-            const text = `Moje tarot karta dne: ${cardName}. ${card.meaning || ''}`.trim();
-            const shareUrl = new URL(window.location.href);
-            shareUrl.hash = 'denni-karta';
+            const text = `Moje karta dne je ${cardName}. ${card.practice.observation}`;
+            const shareUrl = new URL('/tarot-karta-dne.html#denni-karta', window.location.origin);
+            if (manual) manual.hidden = true;
 
             try {
-                if (navigator.share) {
+                if (typeof navigator.share === 'function') {
                     await navigator.share({
                         title: `Tarot karta dne: ${cardName}`,
                         text,
                         url: shareUrl.toString()
                     });
+                    trackDailyCard('tarot_daily_card_shared', cardName, { date_key: card.dateKey });
+                    return;
                 } else if (navigator.clipboard?.writeText) {
                     await navigator.clipboard.writeText(`${text} ${shareUrl}`);
+                    trackDailyCard('tarot_daily_card_copied', cardName, { date_key: card.dateKey });
+                    if (window.__lastTarotDailyShareResult !== card) return;
                     shareButton.textContent = 'Zkopírováno';
                     setTimeout(() => { shareButton.textContent = 'Sdílet kartu'; }, 1800);
+                    return;
                 }
-                trackDailyCard('tarot_daily_card_shared', cardName);
             } catch (error) {
-                if (error.name !== 'AbortError') {
-                    console.warn('[Tarot karta dne] Share failed:', error.message);
-                }
+                if (error.name === 'AbortError') return;
+            }
+            if (manual && window.__lastTarotDailyShareResult === card) {
+                manual.value = `${text} ${shareUrl}`;
+                manual.hidden = false;
+                manual.focus();
+                manual.select();
+                shareButton.textContent = 'Zkopíruj text níže';
             }
         };
     }
@@ -378,6 +370,8 @@
     }
 
     async function saveCardToProfile(profileButton, card, options = {}) {
+        const isCurrent = () => window.__lastTarotDailyShareResult === card;
+        if (!isCurrent()) return false;
         const auth = window.Auth;
         const isAutoSave = options.auto === true;
 
@@ -410,6 +404,7 @@
 
         try {
             const savedReading = await auth.saveReading('tarot', buildProfileReadingPayload(card));
+            if (!isCurrent()) return false;
             if (!savedReading) {
                 profileButton.textContent = 'Zkusit znovu';
                 trackDailyCard('tarot_daily_card_profile_save_failed', card.name, {
@@ -434,15 +429,16 @@
             return true;
         } catch (error) {
             console.warn('[Tarot karta dne] Profile save failed:', error.message);
+            if (!isCurrent()) return false;
             profileButton.textContent = 'Zkusit znovu';
             trackDailyCard('tarot_daily_card_profile_save_failed', card.name, {
                 save_trigger: isAutoSave ? 'post_signup_return' : 'manual'
             });
             return false;
         } finally {
-            delete profileButton.dataset.saving;
+            if (isCurrent()) delete profileButton.dataset.saving;
             setTimeout(() => {
-                if (profileButton.dataset.saved === 'true') return;
+                if (!isCurrent() || profileButton.dataset.saved === 'true') return;
                 profileButton.disabled = false;
                 if (profileButton.textContent !== 'Uloženo v profilu') {
                     profileButton.textContent = previousText || (isProfileSaveReturn() ? 'Dokončit uložení' : 'Uložit do profilu');
@@ -454,14 +450,15 @@
     function setupProfileSaveButton(profileButton, card, options = {}) {
         if (!profileButton) return;
 
+        const autoSave = options.autoSave && shouldAutoSaveProfileReturn(card);
         const defaultText = window.Auth?.isLoggedIn?.()
-            ? (isProfileSaveReturn() ? 'Dokončit uložení' : 'Uložit do profilu')
+            ? (autoSave ? 'Dokončit uložení' : 'Uložit do profilu')
             : 'Uložit do profilu zdarma';
         profileButton.hidden = false;
         profileButton.textContent = defaultText;
         profileButton.onclick = () => saveCardToProfile(profileButton, card);
 
-        if (options.autoSave && shouldAutoSaveProfileReturn(card)) {
+        if (autoSave) {
             window.setTimeout(() => {
                 saveCardToProfile(profileButton, card, { auto: true });
             }, 0);
@@ -474,9 +471,13 @@
         if (horoscopeBridge) horoscopeBridge.hidden = false;
         elements.image.src = card.image || 'img/tarot-v2/tarot_card_back.webp';
         elements.image.alt = `Tarot karta dne: ${card.name}`;
-        elements.date.textContent = `Karta pro ${getLocalDateKey()}`;
+        elements.date.textContent = `Karta pro ${card.dateKey}`;
         elements.name.textContent = card.name;
-        elements.meaning.textContent = card.meaning || 'Symbol pro dnešní energii.';
+        elements.meaning.textContent = card.practice.observation;
+        if (elements.question) {
+            elements.question.textContent = card.practice.question;
+            elements.question.hidden = false;
+        }
         elements.advice.textContent = dailyAdvice(card);
         elements.fullReading.href = buildToolUrl(card.name);
         elements.detail.href = buildDetailUrl(card.name);
@@ -490,7 +491,7 @@
         });
     }
 
-    async function initDailyTarotCard() {
+    function initDailyTarotCard() {
         const elements = {
             button: document.getElementById('tarot-daily-reveal'),
             result: document.getElementById('tarot-daily-card-result'),
@@ -498,6 +499,7 @@
             date: document.getElementById('tarot-daily-date'),
             name: document.getElementById('tarot-daily-card-name'),
             meaning: document.getElementById('tarot-daily-card-meaning'),
+            question: document.getElementById('tarot-daily-card-question'),
             advice: document.getElementById('tarot-daily-card-advice'),
             fullReading: document.getElementById('tarot-daily-full-reading'),
             detail: document.getElementById('tarot-daily-card-detail'),
@@ -508,38 +510,34 @@
 
         if (!elements.button || !elements.result || !elements.image) return;
 
-        try {
-            elements.button.disabled = true;
-            elements.button.textContent = 'Načítám kartu...';
-            const cards = await loadCards();
-            if (cards.length === 0) throw new Error('Tarot data is empty');
-            const card = cards[getDailyIndex(cards.length)];
-            elements.button.disabled = false;
-            elements.button.textContent = 'Otočit kartu dne';
-            let revealed = false;
-            const revealOnce = (reason = 'manual', revealOptions = {}) => {
-                if (revealed) {
-                    if (reason === 'manual') elements.result.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    return;
+        const primary = document.querySelector('[data-analytics-cta="tarot_daily_card_landing_primary"]');
+        let revealedDate = '';
+        function reveal(reason) {
+            const card = getDailyCard();
+            if (revealedDate !== card.dateKey) {
+                revealedDate = card.dateKey;
+                if (elements.profileSave) {
+                    delete elements.profileSave.dataset.saved;
+                    delete elements.profileSave.dataset.saving;
+                    elements.profileSave.disabled = false;
                 }
-                revealed = true;
-                revealCard(card, elements, { reason, ...revealOptions });
-                // A restored result after signup is not a new completed reading.
+                window.__lastTarotDailySavedReading = null;
+                revealCard(card, elements, { reason, autoSave: reason === 'profile_save_return' });
                 if (reason === 'manual') void trackFirstDailyValue();
-            };
-            elements.button.addEventListener('click', () => revealOnce('manual'));
-            if (isProfileSaveReturn()) {
-                revealOnce('profile_save_return', { autoSave: true });
-                elements.result.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
-        } catch (error) {
-            console.warn('[Tarot karta dne] Could not load daily card:', error.message);
-            elements.button.disabled = false;
-            elements.button.textContent = 'Přejít do tarotu';
-            elements.button.addEventListener('click', () => {
-                window.location.href = 'tarot.html?source=tarot_daily_card_widget_error&feature=tarot&intent=daily_card';
+            // Let the browser finish activating the anchor before moving keyboard focus.
+            requestAnimationFrame(() => {
+                elements.result.focus({ preventScroll: true });
+                elements.result.scrollIntoView({ block: 'start' });
             });
         }
+        elements.button.addEventListener('click', () => void reveal('manual'));
+        primary?.addEventListener('click', event => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
+            event.preventDefault();
+            reveal('manual');
+        });
+        if (isProfileSaveReturn()) void reveal('profile_save_return');
     }
 
     if (document.readyState === 'loading') {

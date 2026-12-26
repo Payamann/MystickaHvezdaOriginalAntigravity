@@ -460,7 +460,7 @@
               <button id="tarot-daily-reveal" class="btn btn--primary" type="button">Otočit kartu dne</button>
               <p class="section__text text-sm">Zdarma, bez registrace. Rozhodnutí zůstává na tobě.</p>
             </div>
-            <div id="tarot-daily-card-result" class="tarot-daily-card-result" aria-live="polite" data-state="waiting">
+            <div id="tarot-daily-card-result" class="tarot-daily-card-result" aria-live="polite" tabindex="-1" data-state="waiting">
               <div class="tarot-daily-card-result__image">
                 <img id="tarot-daily-card-image" src="/img/tarot-v2/tarot_card_back.webp" alt="Zadní strana tarotové karty" width="600" height="1000" loading="lazy">
               </div>
@@ -468,6 +468,7 @@
                 <span id="tarot-daily-date" class="tarot-daily-card-result__date">Karta čeká na otočení</span>
                 <h3 id="tarot-daily-card-name">Chvíle k zamyšlení</h3>
                 <p id="tarot-daily-card-meaning"></p>
+                <p id="tarot-daily-card-question" hidden></p>
                 <p id="tarot-daily-card-advice" class="tarot-daily-card-result__advice"></p>
                 <div class="tarot-daily-card-result__actions">
                   <a id="tarot-daily-full-reading" href="/tarot.html?source=tarot_daily_card_widget&amp;feature=tarot&amp;intent=daily_card" class="btn btn--primary">Rozvinout výklad</a>

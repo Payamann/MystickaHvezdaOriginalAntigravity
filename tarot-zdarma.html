@@ -15,7 +15,7 @@
 
     <meta name="description"
 
-        content="Výklad jedné tarotové karty zdarma, česky a bez registrace. Vyber si kartu v online nástroji a přečti si její význam. Bez platební karty.">
+        content="Vyber si jednu ze 78 tarotových karet. Hned uvidíš její význam, otázku k zamyšlení a jeden krok, který můžeš dnes zkusit. Zdarma a bez registrace.">
 
     <link rel="canonical" href="https://www.mystickahvezda.cz/tarot-zdarma.html">
 
@@ -31,7 +31,7 @@
 
     <link rel="stylesheet" href="/fonts/local-fonts.css">
     <link rel="stylesheet" href="css/style.v2.min.css?v=20261023-release-todo">
-<link rel="stylesheet" href="css/pages/tarot-zdarma.css?v=2">
+<link rel="stylesheet" href="css/pages/tarot-zdarma.css?v=20261226">
 
     <script type="application/ld+json">
 
@@ -43,7 +43,7 @@
 
         "name": "Výklad karet zdarma online bez registrace",
 
-        "description": "Vyber si jednu kartu zdarma a přečti si její symbolický význam v online nástroji bez registrace.",
+        "description": "Vyber si jednu ze 78 tarotových karet a přečti si její symbolický význam, otázku k zamyšlení a námět na další krok.",
 
         "breadcrumb": {
 
@@ -101,49 +101,29 @@
 
             <div class="container">
 
-                <div data-animate>
-
-                    <span class="section__badge">Zdarma bez registrace</span>
-
-                    <h1 class="section__title">Výklad karet zdarma online</h1>
-
-                    <p class="section__text mh-inline-9d47910823">
-
-                        Začni jednou tarotovou kartou zdarma. V online nástroji si vybereš kartu a přečteš její symbolický význam.
-
-                        Nepotřebuješ účet ani platební kartu. Celý vícekartový výklad je součástí členství.
-
-                    </p>
-
-                    <a href="tarot.html?source=tarot_free_landing&amp;feature=tarot&amp;spread=single_card&amp;start=single_card" class="btn btn--primary mh-inline-0047785d1b">
-
-                        Vybrat jednu kartu zdarma →
-
-                    </a>
-
-                    <p class="mh-inline-ea7ece0fbf">Bez registrace, bez platební karty, s jasným dalším krokem</p>
-
-                </div>
-
-                <!-- Animované demo karty -->
-
-                <div class="tarot-demo mh-inline-08844fa438" data-animate>
-
-                    <div class="card-row">
-
-                        <button class="demo-card" type="button" data-action="flipCard" data-preview-card="0" aria-label="Otočit ukázkovou kartu"><img src="/img/tarot-v2/tarot_card_back.webp" width="120" height="200" alt="Rub tarotové karty"></button>
-
-                        <button class="demo-card" type="button" data-action="flipCard" data-preview-card="1" aria-label="Otočit ukázkovou kartu"><img src="/img/tarot-v2/tarot_card_back.webp" width="120" height="200" alt="Rub tarotové karty"></button>
-
-                        <button class="demo-card" type="button" data-action="flipCard" data-preview-card="2" aria-label="Otočit ukázkovou kartu"><img src="/img/tarot-v2/tarot_card_back.webp" width="120" height="200" alt="Rub tarotové karty"></button>
-
+                <span class="section__badge">Tarot bez registrace</span>
+                <h1 class="section__title">Výklad karet zdarma online</h1>
+                <p class="section__text free-draw-intro">Mysli na jednu situaci, ve které se rozhoduješ. Vyber si kartu a přečti si, čeho si v té situaci můžeš všimnout.</p>
+                <div class="tarot-demo" id="free-draw" hidden>
+                    <div class="card-row" role="group" aria-label="Vyber jednu kartu">
+                        <button class="demo-card" type="button" aria-label="Otočit levou kartu"><img src="/img/tarot-v2/tarot_card_back-mobile.webp" width="120" height="200" alt=""></button>
+                        <button class="demo-card" type="button" aria-label="Otočit prostřední kartu"><img src="/img/tarot-v2/tarot_card_back-mobile.webp" width="120" height="200" alt=""></button>
+                        <button class="demo-card" type="button" aria-label="Otočit pravou kartu"><img src="/img/tarot-v2/tarot_card_back-mobile.webp" width="120" height="200" alt=""></button>
                     </div>
-
-                    <p class="mh-inline-6d57abf60c">Otoč si modelovou ukázku. Vlastní kartu vybereš v nástroji.</p>
-<p id="tarot-demo-caption" class="atlas-demo-caption" aria-live="polite"></p>
-
+                    <p class="free-draw-hint">Otočíš jednu kartu z balíčku 78 karet. Otázku si můžeš nechat pro sebe.</p>
+                    <article id="free-result" aria-labelledby="free-card-name" tabindex="-1" hidden>
+                        <img id="free-card-image" width="144" height="240" alt="">
+                        <div>
+                            <h2 id="free-card-name"></h2>
+                            <p id="free-meaning"></p>
+                            <p id="free-reflection"></p>
+                            <p id="free-action"></p>
+                            <a id="free-card-detail"></a>
+                        </div>
+                        <button type="button" class="btn btn--ghost" id="free-reset">Položit další otázku</button>
+                    </article>
                 </div>
-
+                <a id="free-fallback" href="tarot.html?source=tarot_free_landing&amp;feature=tarot&amp;spread=single_card&amp;start=single_card" class="btn btn--primary">Vybrat jednu kartu zdarma →</a>
             </div>
 
         </section>
@@ -156,8 +136,8 @@
     <div class="relationship-offer__copy">
         <p class="relationship-eyebrow">OSOBNÍ VZTAHOVÝ VÝKLAD</p>
         <h2 id="relationship-free-offer-title">Je tvoje otázka o vztahu?</h2>
-        <p>K bezplatné kartě můžeš přidat osobní výklad. Popiš svou situaci a přečti si tři karty v souvislostech.</p>
-        <a href="/vztahovy-vyklad.html?source=tarot_free_landing">Chci vlastní výklad · 149 Kč <span aria-hidden="true">↗</span></a>
+        <p>U jedné karty čteš její obecný význam. V osobním výkladu popíšeš, co se mezi vámi děje, a dostaneš rozbor tří nových karet přímo ke své otázce.</p>
+        <a href="/vztahovy-vyklad.html?source=tarot_free_landing">Prohlédnout ukázku a zadání · 149 Kč <span aria-hidden="true">↗</span></a>
         <small>Tři karty k tvé otázce do e-mailu. Jednorázově, bez členství.</small>
     </div>
 </aside></div>
@@ -463,7 +443,7 @@
 
     <div id="footer-placeholder"></div>
 
-    <script src="js/dist/tarot-zdarma.js" defer></script>
+    <script type="module" src="js/dist/tarot-zdarma.js?v=20261226"></script>
 
     <script src="js/dist/api-config.js?v=5" defer></script>
 

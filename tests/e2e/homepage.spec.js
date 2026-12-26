@@ -693,12 +693,17 @@ test.describe('Homepage', () => {
         await expect(result).toHaveAttribute('data-state', 'revealed');
         await expect(page.locator('#tarot-daily-card-name')).not.toHaveText('Chvíle k zamyšlení');
         await expect(page.locator('#tarot-daily-card-meaning')).not.toBeEmpty();
+        await expect(page.locator('#tarot-daily-card-question')).toBeVisible();
+        await expect(page.locator('#tarot-daily-card-advice')).toContainText('Konkrétní krok');
+        await expect(result).toBeFocused();
         await expect(page.locator('#tarot-daily-full-reading')).toHaveAttribute('href', /\/tarot\.html\?source=tarot_daily_card_widget&feature=tarot&intent=daily_card&card=/);
         await expect(page.locator('#tarot-daily-card-detail')).toHaveAttribute('href', /\/tarot-vyznam\/.+\.html\?source=tarot_daily_card_widget/);
     });
 
     test('tarotová karta na homepage zůstává stejná po celý den', async ({ page }) => {
+        await page.locator('#tarot-daily-card-question').evaluate(element => element.remove());
         await page.locator('#tarot-daily-reveal').click();
+        await expect(page.locator('#tarot-daily-card-advice')).toContainText('Konkrétní krok');
         const firstCard = (await page.locator('#tarot-daily-card-name').textContent())?.trim();
         expect(firstCard).toBeTruthy();
 

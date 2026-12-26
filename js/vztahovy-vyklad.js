@@ -73,7 +73,17 @@
         context.hidden = false;
     }
     renderContinuation();
+    const questionContext = document.getElementById('question-context');
+    function validateQuestion() {
+        // Native minlength alone skips values restored from a free reading or draft.
+        const field = form.question;
+        const short = field.value.length > 0 && field.value.trim().length < field.minLength;
+        questionContext.hidden = !short;
+        field.setCustomValidity(short ? 'Doplň otázku alespoň na 20 znaků. Mezery na začátku a na konci se nepočítají.' : '');
+    }
+    validateQuestion();
     form.question.addEventListener('input', () => {
+        validateQuestion();
         if (!continuation || form.question.value === continuation.question) return;
         continuation = null;
         const context = document.getElementById('continuation-context');
@@ -90,11 +100,13 @@
             const timer = setTimeout(() => controller.abort(), 20000);
             csrfPromise = fetch('/api/csrf-token', { credentials: 'same-origin', signal: controller.signal }).then(async response => {
                 if (!response.ok) throw new Error('csrf');
-                return (await response.json()).csrfToken;
+                const token = (await response.json())?.csrfToken;
+                if (typeof token !== 'string' || !token.trim()) throw new Error('csrf');
+                return token;
             }).catch(error => {
                 csrfPromise = null;
                 if (error.name === 'AbortError') throw new Error('csrf_timeout');
-                throw error;
+                throw new Error('csrf');
             }).finally(() => clearTimeout(timer));
         }
         return csrfPromise;
@@ -133,18 +145,50 @@
             track('one_time_product_cta_clicked', { funnel_step: 'entry_offer', placement: receipt.placement });
         }
     } catch { /* Optional analytics must never block the order page. */ }
-    track('one_time_product_viewed', { funnel_step: 'product_page' });
+    const returnStatus = params.get('status');
+    if (returnStatus !== 'success' && returnStatus !== 'cancel') {
+        track('one_time_product_viewed', { funnel_step: 'product_page' });
+    }
     form.addEventListener('input', () => track('one_time_form_started', { funnel_step: 'form_start' }), { once: true });
     document.querySelectorAll('[data-reading-cta]').forEach(link => link.addEventListener('click', () => track('one_time_product_cta_clicked', { funnel_step: 'product_to_form', placement: link.dataset.readingCta || 'unknown' })));
-    fetch('/api/vztahovy-vyklad/product', { cache: 'no-store' }).then(async response => {
-        if (!response.ok) throw new Error('product');
-        const product = await response.json();
-        enabled = product.enabled === true && product.amount === 14900 && product.currency === 'czk';
-        button.disabled = !enabled;
-        document.getElementById('availability').textContent = enabled ? 'Tři karty, jedna otázka. Výklad dostaneš do e-mailu.' : 'Ukázka připravované služby. Objednávky zatím nejsou spuštěné.';
-    }).catch(() => { document.getElementById('availability').textContent = 'Dostupnost se nepodařilo ověřit. Zkus stránku načíst znovu.'; });
+    const availability = document.getElementById('availability');
+    const retryAvailability = document.getElementById('retry-availability');
+    async function checkAvailability() {
+        if (returnStatus === 'success' || retryAvailability.disabled || enabled) return;
+        retryAvailability.disabled = true;
+        availability.textContent = 'Ověřujeme dostupnost výkladu…';
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+            const response = await fetch('/api/vztahovy-vyklad/product', { cache: 'no-store', signal: controller.signal });
+            if (!response.ok) throw new Error('product');
+            const product = await response.json();
+            if (product?.enabled === false) {
+                availability.textContent = 'Objednávky jsou teď pozastavené. Ukázku si můžeš přečíst kdykoliv.';
+            } else {
+                if (product?.enabled !== true || product.amount !== 14900 || product.currency !== 'czk') {
+                    throw new Error('product');
+                }
+                enabled = true;
+                button.disabled = false;
+                availability.textContent = 'Tři karty, jedna otázka. Výklad dostaneš do e-mailu.';
+            }
+            retryAvailability.hidden = true;
+        } catch {
+            availability.textContent = 'Dostupnost se nepodařilo ověřit. Zkus to znovu, rozepsaná otázka tu zůstane.';
+            retryAvailability.hidden = false;
+        } finally {
+            clearTimeout(timer);
+            retryAvailability.disabled = false;
+        }
+    }
+    retryAvailability.addEventListener('click', () => {
+        if (!retryAvailability.hidden) void checkAvailability();
+    });
+    if (returnStatus !== 'success') void checkAvailability();
     form.addEventListener('submit', async event => {
         event.preventDefault();
+        validateQuestion();
         if (!enabled || button.disabled || !form.reportValidity()) return;
         const checkoutPayload = {
             email: form.email.value.trim(),
@@ -170,14 +214,17 @@
             const response = await fetch('/api/vztahovy-vyklad/checkout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
                 body: JSON.stringify(checkoutPayload), signal: controller.signal });
             if (response.status === 403) csrfPromise = null;
-            const result = await response.json().catch(() => ({ error: 'Platbu se nepodařilo otevřít. Zkus to za chvíli.' }));
+            const result = await response.json().catch(() => null);
             if (!response.ok) {
-                const failure = new Error(result.error || 'Platbu se nepodařilo otevřít.');
-                failure.code = result.code;
+                const failure = new Error('checkout_rejected');
+                failure.userMessage = typeof result?.error === 'string' && result.error.trim()
+                    ? result.error : 'Platbu se nepodařilo otevřít. Zkus to za chvíli.';
+                failure.code = result?.code;
                 throw failure;
             }
-            const url = new URL(result.url);
-            if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com') throw new Error('Platební odkaz se nepodařilo ověřit.');
+            let url;
+            try { url = new URL(result?.url); } catch { throw new Error('checkout_url'); }
+            if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com') throw new Error('checkout_url');
             try {
                 sessionStorage.setItem(draftKey, JSON.stringify({
                     ...continuation,
@@ -189,9 +236,15 @@
             } catch { /* Checkout is still available without draft recovery. */ }
             location.assign(url.href);
         } catch (failure) {
-            error.textContent = checkoutTimedOut || failure.message === 'csrf_timeout'
-                ? 'Příprava platby trvá příliš dlouho. Zkus to znovu se stejnými údaji. Pokud už jsi zaplatil(a), neplať znovu a kontaktuj podporu.'
-                : failure.message === 'csrf' ? 'Platbu se nepodařilo připravit. Zkus to znovu.' : failure.message;
+            if (checkoutTimedOut || failure.message === 'csrf_timeout') {
+                error.textContent = 'Příprava platby trvá příliš dlouho. Zkus to znovu se stejnými údaji. Pokud už jsi zaplatil(a), neplať znovu a kontaktuj podporu.';
+            } else if (failure.message === 'csrf') {
+                error.textContent = 'Platbu se nepodařilo připravit. Zkontroluj připojení a zkus to znovu.';
+            } else if (failure.message === 'checkout_url') {
+                error.textContent = 'Platební odkaz se nepodařilo ověřit. Zkus to prosím za chvíli.';
+            } else {
+                error.textContent = failure.userMessage || 'Spojení se přerušilo. Zkontroluj připojení a zkus to znovu se stejnými údaji. Pokud už platba proběhla, kontaktuj podporu.';
+            }
             controls.forEach((control, index) => { control.disabled = previousDisabledStates[index]; });
             if (failure.code === 'checkout_session_expired') {
                 flowId = createFlowId();
@@ -247,7 +300,7 @@
         const timer = setTimeout(() => controller.abort(), 15000);
         try {
             const response = await fetch(`/api/vztahovy-vyklad/checkout-result?session_id=${encodeURIComponent(params.get('session_id') || '')}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-            if (!response.ok) throw new Error('verify');
+            if (!response.ok) throw Object.assign(new Error('verify'), { status: response.status });
             const result = await response.json();
             if (result.status === 'paid' && !paymentTracked) {
                 const transactionId = params.get('session_id') || '';
@@ -279,22 +332,23 @@
                 retry.hidden = false;
                 scheduleDeliveryCheck('preparing');
             }
-        } catch {
+        } catch (verificationError) {
             if (lastPaidResult) {
                 renderPaidDelivery({ ...lastPaidResult, deliveryState: 'unavailable' }, message, retry);
             } else {
                 message.textContent = 'Platbu teď nemůžeme ověřit. To neznamená, že neproběhla. Zkus ověření znovu nebo kontaktuj podporu; zatím neplať podruhé.';
                 retry.hidden = false;
                 retry.textContent = 'Ověřit platbu znovu';
+                if (!verificationError?.status || verificationError.status >= 500) scheduleDeliveryCheck('unavailable');
             }
         }
         finally { clearTimeout(timer); retry.disabled = false; }
     }
     document.getElementById('retry-payment').addEventListener('click', checkPayment);
-    if (params.get('status') === 'success') {
+    if (returnStatus === 'success') {
         document.querySelectorAll('[data-reading-cta]').forEach(link => { link.hidden = true; });
         void checkPayment();
         document.getElementById('payment-result').scrollIntoView();
     }
-    if (params.get('status') === 'cancel') { error.textContent = 'Platba nebyla dokončená. K otázce se můžeš vrátit, až budeš chtít.'; form.scrollIntoView(); }
+    if (returnStatus === 'cancel') { error.textContent = 'Platba nebyla dokončená. K otázce se můžeš vrátit, až budeš chtít.'; form.scrollIntoView(); }
 })();

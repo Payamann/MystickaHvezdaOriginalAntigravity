@@ -25,6 +25,15 @@
     align-items: center;
 }
 
+.love-tarot-guides a {
+    display: block;
+    color: #e4d7f4;
+    text-decoration: underline;
+    text-underline-offset: .23em;
+    padding-block: .4rem;
+}
+.love-tarot-guides a:hover,
+.love-tarot-guides a:focus-visible { color: #f3d98b; }
 .love-tarot-hero__copy {
     max-width: 700px;
 }
